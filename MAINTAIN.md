@@ -15,6 +15,7 @@
 | `data.js` | 全部站点内容 `window.KB_DATA={meta,pages,tree,...}` | Actions 自动同步 |
 | `assets/` | 图片/视频/附件（内容哈希命名） | Actions 自动同步 |
 | `index.html` / `app.js` / `styles.css` | 站点框架、路由（`#/p/<id>`）、渲染 | 手动，改完需升 `sw.js` 的 KB_VERSION |
+| `.nojekyll` | 禁用 Pages 的 Jekyll 处理，纯静态直出 | 保留，勿删 |
 | `sw.js` | Service Worker 缓存；`KB_VERSION` 升号=强制清所有手机旧缓存 | 手动 |
 | `manifest.json` | PWA 应用名/图标/主题色 | 手动 |
 | `CHANGELOG.md` | **版本记录唯一事实来源** | 每次发版手动记一笔 |
@@ -59,6 +60,7 @@
 - **GitHub 单文件 95MB 上限**：`downloadMedia` 已做拦截。
 - **CloudStudio 备用站上传有体积上限**：全量 ~340MB 会 413，备用站用精简版（无视频）。
 - **Windows 本地 `git pull` 后行尾可能变 CRLF**：线上巡检的哈希对照已做行尾归一，属正常现象。
+- **Pages 构建「Page build failed」/ 长时间 building（2026-12-09 遇到）**：v2.0.0 部署时连续两次构建失败。处置：加 `.nojekyll` 禁用 Jekyll（纯静态站直出）+ 耐心等部署（手动触发构建后最终 built）。健康巡检的哈希对照重试窗口已加长到 4 次 × 120s 以容忍部署排队。
 - **本地代理环境 `git push` 偶发 502**：重试即可；还不行可用仓库已存凭据走 GitHub API。
 - **data.js 只由同步脚本写**：手动改会被下轮同步覆盖/冲突；站点框架类改动才手动改静态文件。
 
