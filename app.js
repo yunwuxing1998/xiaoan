@@ -339,13 +339,24 @@
   });
 
   /* ====== 路由 ====== */
+  /* 百度统计：单页应用路由 PV。首次进入由 hm.js 自动上报，
+     手动 _trackPageview 只在路由切换时推（避免首页重复计数）；
+     同时把 document.title 换成页面标题，报表里每页名称直接可读。 */
+  function trackPv(path, title, push) {
+    if (title) document.title = title + " - " + (meta.title || "小安知识库");
+    if (push && window._hmt) window._hmt.push(["_trackPageview", path]);
+  }
+  var seenRoute = false;
   function route() {
     var h = location.hash || "";
+    var push = seenRoute;
+    seenRoute = true;
     var pm = h.match(/^#\/p\/([^/]+)$/);
-    if (pm && pages[pm[1]]) { showPage(pm[1]); return; }
+    if (pm && pages[pm[1]]) { showPage(pm[1]); trackPv("/p/" + pm[1], pages[pm[1]].title, push); return; }
     var dm = h.match(/^#\/d\/([^/]+)$/);
-    if (dm && pages[dm[1]]) { renderDept(dm[1]); return; }
+    if (dm && pages[dm[1]]) { renderDept(dm[1]); trackPv("/d/" + dm[1], pages[dm[1]].title, push); return; }
     renderHome();
+    trackPv("/", "资料目录", push);
   }
   window.addEventListener("hashchange", route);
 

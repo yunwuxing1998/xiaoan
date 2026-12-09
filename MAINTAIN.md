@@ -51,6 +51,7 @@
 
 - 主站：`yunwuxing1998.github.io/xiaoan/`（main 分支根目录即站点根）。
 - 换自定义域名：一条 CNAME → `yunwuxing1998.github.io.`；**仓库根必须保留 `CNAME` 文件**（防 push 冲掉回退），并把 `index.html` 的 `og:image` / `og:url` 改到新域名，重生成 `qr-code.svg`。
+- **百度统计**：埋点在 `index.html` `<head>`（hm.js?9c3d57ec…）+ `app.js` 的 `route()`/`trackPv()`（SPA 虚拟页面 PV，首次进入靠 hm.js 自动上报、路由切换手动推，防首页重复计数）。换域名后要到 tongji.baidu.com 站点设置里更新域名，否则新域名访问统计不上。
 - 回滚：出问题先看 `CHANGELOG.md` 定位版本，再从对应 tag 建分支或 checkout 回退（tag 不会阻断自动同步，注意回退后下一次同步会按 Notion 现状重新生成 data.js——**回滚内容要先回滚 Notion**）。
 
 ## 7. 历史坑（踩过的别再踩）
