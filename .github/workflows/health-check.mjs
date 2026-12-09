@@ -55,28 +55,31 @@ async function fetchText(url, { tries = 3 } = {}) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/* ---- 1) 抓线上 + 哈希对照（不一致等 90s 重试一次，容忍 Pages 部署滞后） ---- */
+/* ---- 1) 抓线上 + 哈希对照（部署窗口容错：不一致最多重试 3 次、间隔 120s） ---- */
 say(`抓取线上: ${LIVE_URL}`);
-let liveRaw = await fetchText(LIVE_URL);
+const repoRaw = readFileSync(REPO_DATA, "utf8");
+// 哈希对照做行尾归一：Windows checkout（autocrlf）会把 \n 变 \r\n，内容其实一致
+const hash = (s) => createHash("sha256").update(String(s).replace(/\r\n/g, "\n")).digest("hex").slice(0, 16);
+const repoH = hash(repoRaw);
+let liveRaw = null, liveH = null;
+for (let attempt = 1; attempt <= 4; attempt++) {
+  const got = await fetchText(LIVE_URL, { tries: 1 });
+  if (got != null) {
+    liveRaw = got;
+    liveH = hash(liveRaw);
+    if (liveH === repoH) break;
+  }
+  if (attempt < 4) {
+    say(`第 ${attempt} 次对照不一致（live=${liveH ?? "抓取失败"} repo=${repoH}），等待 120s 重试（可能是 Pages 部署中）…`);
+    await sleep(120000);
+  }
+}
 if (liveRaw == null) {
   problem("线上 data.js 不可获取，巡检中止。");
   finish();
 }
-const repoRaw = readFileSync(REPO_DATA, "utf8");
-// 哈希对照做行尾归一：Windows checkout（autocrlf）会把 \n 变 \r\n，内容其实一致
-const hash = (s) => createHash("sha256").update(String(s).replace(/\r\n/g, "\n")).digest("hex").slice(0, 16);
-const liveH = hash(liveRaw), repoH = hash(repoRaw);
 if (liveH !== repoH) {
-  say(`线上/仓库哈希不一致（live=${liveH} repo=${repoH}），等待 90s 后重试一次（可能是 Pages 部署中）…`);
-  await sleep(90000);
-  const retry = await fetchText(LIVE_URL, { tries: 1 });
-  if (retry != null) {
-    liveRaw = retry;
-    if (hash(liveRaw) === repoH) say("重试后哈希一致 ✓");
-  }
-}
-if (hash(liveRaw) !== repoH) {
-  problem(`线上 data.js 与仓库 HEAD 内容不一致（部署滞后/部署失败/被篡改）。`);
+  problem(`线上 data.js 与仓库 HEAD 内容不一致（重试 4 次仍未一致：部署滞后过久/部署失败/被篡改）。`);
 }
 
 /* ---- 2) 解析 + 质检 ---- */
