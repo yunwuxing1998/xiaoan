@@ -16,6 +16,9 @@
  *   - Notion 新增页面 → 自动进树（图标取 Notion 页面 emoji；旧树已有图标按 id 继承）
  *   - removed.txt（脚本同目录，每行一个 Notion 页面 id，`#` 注释）：
  *     列出的页面整棵子树从站点彻底移除（树 + pages 内容），用于网站侧永久删除
+ *   - QA 质检闸门（qa-lib.mjs）：写盘前自检——同页重复文本块、媒体引用缺失、
+ *     页数突变；任一异常 → 不写 data.js、退出码 1（Actions 日志告警），修复后
+ *     下一轮自动重试。紧急旁路：QA_SKIP=1（yml 手动触发可勾选）
  *   - 仅存在于网站的旧页面（Notion 已无）：内容保留在 pages 可直链访问，但不进树；
  *     确认不要时把 id 加进 removed.txt 即可彻底删除
  *   - FULL_SYNC=1：额外清理未被任何页面引用的孤儿媒体文件（缺失媒体每次运行都会自动补下）
@@ -25,6 +28,7 @@
  *   NOTION_TOKEN   必填，Notion API 令牌
  *   FULL_SYNC=1    完整重建（含媒体下载与孤儿清理），默认 0
  *   DRY_RUN=1      只演练不写盘，默认 0
+ *   QA_SKIP=1      跳过质检闸门（紧急用，勿常规开启）
  *   REPO_ROOT      站点仓库根目录（含 data.js 与 assets/），默认取脚本所在仓库根
  *   REMOVED_FILE   黑名单文件路径，默认脚本同目录 removed.txt
  */
@@ -37,6 +41,7 @@ import {
 } from "node:fs";
 import { dirname, join, basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { qaCheckPages } from "./qa-lib.mjs";
 
 /* ---------------- 配置 ---------------- */
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -565,6 +570,7 @@ export async function main() {
   log(`读取 ${DATA_FILE}`);
   const { data, prefix, suffix, raw } = loadData();
   const pages = data.pages;
+  const prevCount = Object.keys(pages).length; // 质检闸门：同步前页数基线
   const before = JSON.stringify({ pages, tree: data.tree });
 
   log(`遍历 Notion 根页面 ${ROOT_ID} ...`);
@@ -681,8 +687,9 @@ export async function main() {
   data.tree = newTree;
 
   // removed.txt 黑名单：删掉这些页面在 pages 里的旧内容（新树已不含）
+  let deletedByBlacklist = 0; // 质检闸门：页数期望值要扣除黑名单删除，避免误拦主动下线
   for (const nid of walkCtx.removedIds) {
-    if (pages[nid]) delete pages[nid];
+    if (pages[nid]) { delete pages[nid]; deletedByBlacklist += 1; }
   }
 
   // 仅存在于网站的旧页面（Notion 已无）：内容保留在 pages 可直链访问，但不进树；
@@ -740,6 +747,24 @@ export async function main() {
     log("\n内容无变化，不写文件、不产生提交。");
     return;
   }
+
+  // 质检闸门：写盘前自检（重复块 / 媒体引用 / 页数突变），异常即拦截
+  if (process.env.QA_SKIP === "1") {
+    warn("QA_SKIP=1：质检闸门已跳过（紧急旁路，请勿常规使用）");
+  } else {
+    const expectedCount = prevCount - deletedByBlacklist + stats.added.length;
+    const qa = qaCheckPages(pages, { expectedCount, assetsDir: ASSETS_DIR });
+    if (!qa.ok) {
+      console.error("\n========== 质检闸门拦截，本次内容不写盘、不提交 ==========");
+      for (const p of qa.problems.slice(0, 40)) console.error("  ✗ " + p);
+      if (qa.problems.length > 40) console.error(`  …另有 ${qa.problems.length - 40} 条问题未列出`);
+      console.error(`统计: 页数 ${qa.stats.pages}（期望 ${expectedCount}）/ 重复块页 ${qa.stats.dupPages} / 缺失媒体引用 ${qa.stats.missingMedia}`);
+      console.error("内容仍在 Notion 中，修复后下一轮自动同步会重试。数据不受影响。");
+      process.exit(1);
+    }
+    log(`质检通过: 页数 ${prevCount}→${qa.stats.pages}、重复块 0、媒体引用完整（${qa.stats.chunkTotal} 个文本块）`);
+  }
+
   if (DRY) {
     log("\nDRY_RUN=1：内容有变化，但按设置不写盘。");
     return;

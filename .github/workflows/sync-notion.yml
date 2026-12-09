@@ -17,6 +17,10 @@ on:
         description: "演练模式（只跑不写盘，用于首次验证）"
         required: false
         default: "0"
+      qa_skip:
+        description: "跳过质检闸门（紧急旁路，勿常规使用）"
+        required: false
+        default: "0"
 
 concurrency:
   group: notion-sync
@@ -42,6 +46,7 @@ jobs:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           FULL_SYNC: ${{ github.event.inputs.full || '0' }}
           DRY_RUN: ${{ github.event.inputs.dry || '0' }}
+          QA_SKIP: ${{ github.event.inputs.qa_skip || '0' }}
         run: node .github/workflows/sync-notion.mjs
 
       - name: 有变化才提交并推送
