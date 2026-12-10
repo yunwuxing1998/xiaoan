@@ -352,11 +352,20 @@
     var push = seenRoute;
     seenRoute = true;
     var pm = h.match(/^#\/p\/([^/]+)$/);
-    if (pm && pages[pm[1]]) { showPage(pm[1]); trackPv("/p/" + pm[1], pages[pm[1]].title, push); return; }
+    if (pm && pages[pm[1]]) {
+      showPage(pm[1]);
+      // PV 路径直接用笔记标题，报表里一眼可读（标题里的 "/" 会切断路径，替换掉）
+      trackPv("/笔记/" + String(pages[pm[1]].title).replace(/\//g, "·"), pages[pm[1]].title, push);
+      return;
+    }
     var dm = h.match(/^#\/d\/([^/]+)$/);
-    if (dm && pages[dm[1]]) { renderDept(dm[1]); trackPv("/d/" + dm[1], pages[dm[1]].title, push); return; }
+    if (dm && pages[dm[1]]) {
+      renderDept(dm[1]);
+      trackPv("/目录/" + String(pages[dm[1]].title).replace(/\//g, "·"), pages[dm[1]].title, push);
+      return;
+    }
     renderHome();
-    trackPv("/", "资料目录", push);
+    trackPv("/首页", "资料目录", push);
   }
   window.addEventListener("hashchange", route);
 
