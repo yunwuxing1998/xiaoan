@@ -403,18 +403,35 @@
   });
 
   /* ====== 路由 ====== */
-  /* 百度统计：单页应用路由 PV。首次进入由 hm.js 自动上报，
-     手动 _trackPageview 只在路由切换时推（避免首页重复计数）；
-     同时把 document.title 换成页面标题，报表里每页名称直接可读。
-     路径里的中文必须 encodeURIComponent——实测裸中文会被百度后端按
-     错误字符集解码成乱码；标准百分号编码才能正常显示。 */
+  /* 百度统计：单页应用路由 PV + 停留时长。
+     实测教训（2026-12-10）：实时访客面板里，PV 路径的裸中文会被百度后端
+     按 GBK 解码成乱码，encodeURIComponent 的部分又原样显示 %XX 不解码——
+     所以 PV 路径前缀一律用 ASCII（/note/ /dir/），中文标题编码后拼进去，
+     仅用于受访页面区分页面。
+     可读的"哪篇笔记停留多久"走 _trackEvent：事件类别/动作的中文显示可靠，
+     停留秒数在路由切换和离开页面时自己结算，作为事件 value 传给百度，
+     事件分析里按"动作"分组、看"平均值"即可排序。
+     本地/非 https 环境一律不上报，避免测试污染正式数据。 */
+  var TRACK_OK = location.protocol === "https:";
+  var dwellTitle = "", dwellStart = 0;
+  function sendDwell() {
+    if (!dwellTitle || !dwellStart || !window._hmt || !TRACK_OK) return;
+    var sec = Math.round((Date.now() - dwellStart) / 1000);
+    var t = dwellTitle;
+    dwellTitle = "";
+    if (sec >= 5) window._hmt.push(["_trackEvent", "阅读时长", t, "", sec]);
+  }
   function trackPv(prefix, title, push) {
+    sendDwell();
     if (title) document.title = title + " - " + (meta.title || "小安知识库");
-    if (push && window._hmt) {
-      var slug = encodeURIComponent(String(title).replace(/\//g, "·"));
-      window._hmt.push(["_trackPageview", prefix + slug]);
+    dwellTitle = title || "";
+    dwellStart = Date.now();
+    if (push && window._hmt && TRACK_OK) {
+      window._hmt.push(["_trackPageview", prefix + encodeURIComponent(String(title))]);
     }
   }
+  // 离开页面（关标签/切后台杀进程）时结算最后一页的停留
+  window.addEventListener("pagehide", sendDwell);
   var seenRoute = false;
   function route() {
     var h = location.hash || "";
@@ -423,13 +440,13 @@
     var pm = h.match(/^#\/p\/([^/]+)$/);
     if (pm && pages[pm[1]]) {
       showPage(pm[1]);
-      trackPv("/笔记/", pages[pm[1]].title, push);
+      trackPv("/note/", pages[pm[1]].title, push);
       return;
     }
     var dm = h.match(/^#\/d\/([^/]+)$/);
     if (dm && pages[dm[1]]) {
       renderDept(dm[1]);
-      trackPv("/目录/", pages[dm[1]].title, push);
+      trackPv("/dir/", pages[dm[1]].title, push);
       return;
     }
     renderHome();
