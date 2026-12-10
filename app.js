@@ -378,6 +378,92 @@
   renderNav();
   route();
 
+  /* ====== 全局搜索（纯前端，title+text 包含匹配，即输即搜） ====== */
+  var searchOverlay = $("#searchOverlay"), searchInput = $("#globalSearch"),
+      searchResults = $("#searchResults"), searchTimer = null;
+
+  function openSearch() {
+    searchOverlay.hidden = false;
+    body.style.overflow = "hidden";
+    setTimeout(function () { searchInput.focus(); }, 30);
+    doSearch(searchInput.value);
+  }
+  function closeSearch() {
+    searchOverlay.hidden = true;
+    body.style.overflow = "";
+  }
+  function doSearch(raw) {
+    var q = String(raw || "").trim().toLowerCase();
+    if (!q) {
+      searchResults.innerHTML = '<div class="search-empty">输入关键词，全库搜索 ' +
+        Object.keys(pages).length + ' 篇笔记（标题、器械、要点、注意事项…）</div>';
+      return;
+    }
+    var hits = [];
+    Object.keys(pages).forEach(function (id) {
+      var p = pages[id];
+      var t = String(p.title || "").toLowerCase();
+      var text = String(p.text || "").toLowerCase();
+      var score = 0;
+      if (t.indexOf(q) >= 0) score += 5;
+      var cnt = 0, i = text.indexOf(q);
+      while (i >= 0 && cnt < 3) { cnt++; i = text.indexOf(q, i + q.length); }
+      score += cnt;
+      if (score) hits.push({ id: id, p: p, score: score });
+    });
+    hits.sort(function (a, b) {
+      return b.score - a.score || String(a.p.title).length - String(b.p.title).length;
+    });
+    if (!hits.length) {
+      searchResults.innerHTML = '<div class="search-empty">没有找到相关内容，换个关键词试试。</div>';
+      return;
+    }
+    var html = hits.slice(0, 20).map(function (h) {
+      var p = h.p, t = String(p.title || ""), text = String(p.text || "");
+      var deptId = pageRoot(h.id);
+      var deptTitle = pages[deptId] ? pages[deptId].title : "";
+      var tLower = t.toLowerCase(), tIdx = tLower.indexOf(q);
+      var titleHtml = tIdx >= 0
+        ? esc(t.slice(0, tIdx)) + "<mark>" + esc(t.slice(tIdx, tIdx + q.length)) + "</mark>" + esc(t.slice(tIdx + q.length))
+        : esc(t);
+      var snip = "";
+      var idx = text.indexOf(q);
+      if (idx >= 0) {
+        var start = Math.max(0, idx - 24);
+        snip = "…" + esc(text.slice(start, idx)) + "<mark>" + esc(text.slice(idx, idx + q.length)) + "</mark>" +
+               esc(text.slice(idx + q.length, idx + q.length + 56)) + "…";
+      }
+      return '<div class="search-hit" data-pid="' + h.id + '" tabindex="0">' +
+        '<div class="hit-crumb">' + esc(deptTitle) + '</div>' +
+        '<div class="hit-title">' + titleHtml + '</div>' +
+        (snip ? '<div class="hit-snip">' + snip + '</div>' : '') +
+        '</div>';
+    }).join("");
+    if (hits.length > 20) {
+      html += '<div class="search-empty">共 ' + hits.length + ' 条命中，仅显示前 20 条，请细化关键词。</div>';
+    }
+    searchResults.innerHTML = html;
+  }
+
+  $("#searchBtn").addEventListener("click", openSearch);
+  $("#searchClose").addEventListener("click", closeSearch);
+  searchOverlay.addEventListener("click", function (e) {
+    if (e.target === searchOverlay) closeSearch();
+  });
+  searchInput.addEventListener("input", function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () { doSearch(searchInput.value); }, 160);
+  });
+  searchResults.addEventListener("click", function (e) {
+    var hit = e.target.closest(".search-hit");
+    if (!hit) return;
+    closeSearch();
+    location.hash = "#/p/" + hit.getAttribute("data-pid");
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !searchOverlay.hidden) closeSearch();
+  });
+
   /* ====== PWA：离线缓存 + 添加主屏提示 ====== */
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(function () { /* 忽略 */ });

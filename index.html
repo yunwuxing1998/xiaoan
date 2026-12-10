@@ -20,6 +20,7 @@
   <link rel="apple-touch-icon" href="icon-512.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="preconnect" href="https://hm.baidu.com" />
   <script>
     var _hmt = _hmt || [];
     (function() {
@@ -45,6 +46,7 @@
       <nav class="site-nav" aria-label="主导航">
         <a href="#/" id="navHome">资料目录</a>
       </nav>
+      <button class="search-btn" id="searchBtn" aria-label="搜索知识库">🔍<span>搜索</span></button>
     </div>
   </header>
 
@@ -127,6 +129,17 @@
   </aside>
 
   <div class="overlay" id="overlay"></div>
+
+  <!-- ======== 全局搜索 ======== -->
+  <div class="search-overlay" id="searchOverlay" hidden>
+    <div class="search-panel" role="dialog" aria-label="站内搜索">
+      <div class="search-head">
+        <input type="search" id="globalSearch" placeholder="搜索笔记标题、器械、要点…" autocomplete="off" />
+        <button class="search-close" id="searchClose" aria-label="关闭搜索">✕</button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
 
   <script src="data.js"></script>
   <script src="app.js"></script>
