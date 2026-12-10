@@ -341,10 +341,15 @@
   /* ====== 路由 ====== */
   /* 百度统计：单页应用路由 PV。首次进入由 hm.js 自动上报，
      手动 _trackPageview 只在路由切换时推（避免首页重复计数）；
-     同时把 document.title 换成页面标题，报表里每页名称直接可读。 */
-  function trackPv(path, title, push) {
+     同时把 document.title 换成页面标题，报表里每页名称直接可读。
+     路径里的中文必须 encodeURIComponent——实测裸中文会被百度后端按
+     错误字符集解码成乱码；标准百分号编码才能正常显示。 */
+  function trackPv(prefix, title, push) {
     if (title) document.title = title + " - " + (meta.title || "小安知识库");
-    if (push && window._hmt) window._hmt.push(["_trackPageview", path]);
+    if (push && window._hmt) {
+      var slug = encodeURIComponent(String(title).replace(/\//g, "·"));
+      window._hmt.push(["_trackPageview", prefix + slug]);
+    }
   }
   var seenRoute = false;
   function route() {
@@ -354,18 +359,17 @@
     var pm = h.match(/^#\/p\/([^/]+)$/);
     if (pm && pages[pm[1]]) {
       showPage(pm[1]);
-      // PV 路径直接用笔记标题，报表里一眼可读（标题里的 "/" 会切断路径，替换掉）
-      trackPv("/笔记/" + String(pages[pm[1]].title).replace(/\//g, "·"), pages[pm[1]].title, push);
+      trackPv("/笔记/", pages[pm[1]].title, push);
       return;
     }
     var dm = h.match(/^#\/d\/([^/]+)$/);
     if (dm && pages[dm[1]]) {
       renderDept(dm[1]);
-      trackPv("/目录/" + String(pages[dm[1]].title).replace(/\//g, "·"), pages[dm[1]].title, push);
+      trackPv("/目录/", pages[dm[1]].title, push);
       return;
     }
     renderHome();
-    trackPv("/首页", "资料目录", push);
+    trackPv("/", "资料目录", push);
   }
   window.addEventListener("hashchange", route);
 
