@@ -131,10 +131,55 @@
     "共 " + totalPages + " 篇资料 · " + totalImgs + " 图 · " + totalVids +
     " 视频 · 整理自 " + (meta.source || "Notion 知识库");
 
+  /* ====== 收藏 + 最近浏览（localStorage 本地保存，不采集上传） ====== */
+  function lsArr(key) {
+    try {
+      var v = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(v) ? v : [];
+    } catch (e) { return []; }
+  }
+  function saveArr(key, arr) {
+    try { localStorage.setItem(key, JSON.stringify(arr)); } catch (e) { /* 存满忽略 */ }
+  }
+  var FAV_KEY = "kb_favorites", RECENT_KEY = "kb_recent";
+  var favs = lsArr(FAV_KEY);
+  function isFav(id) { return favs.indexOf(id) >= 0; }
+  function toggleFav(id) {
+    var i = favs.indexOf(id);
+    if (i >= 0) favs.splice(i, 1); else favs.unshift(id);
+    saveArr(FAV_KEY, favs);
+    return i < 0;
+  }
+  function recordRecent(id) {
+    var arr = lsArr(RECENT_KEY).filter(function (x) { return x !== id; });
+    arr.unshift(id);
+    saveArr(RECENT_KEY, arr.slice(0, 10));
+  }
+  var quickEl = $("#quickAccess");
+
   /* ====== 首页：科别卡片 ====== */
   function renderHome() {
     homeEl.hidden = false; deptDetailEl.hidden = true; pageViewEl.hidden = true;
     body.className = ""; closeNav();
+
+    // 收藏 / 最近浏览速览（无记录时整块隐藏）
+    if (quickEl) {
+      var favHtml = favs.filter(function (fid) { return pages[fid]; }).map(function (fid) {
+        var m = pageMeta[fid];
+        return '<a class="qa-chip" href="#/p/' + fid + '"><span class="qa-ic">' + m.icon + "</span>" + esc(m.title) + "</a>";
+      }).join("");
+      var recHtml = lsArr(RECENT_KEY).filter(function (rid) {
+        return pages[rid] && !isFav(rid);
+      }).slice(0, 6).map(function (rid) {
+        var m = pageMeta[rid];
+        return '<a class="qa-chip" href="#/p/' + rid + '"><span class="qa-ic">' + m.icon + "</span>" + esc(m.title) + "</a>";
+      }).join("");
+      var qaHtml = "";
+      if (favHtml) qaHtml += '<div class="qa-row"><div class="qa-label">⭐ 我的收藏</div><div class="qa-chips">' + favHtml + "</div></div>";
+      if (recHtml) qaHtml += '<div class="qa-row"><div class="qa-label">🕘 最近浏览</div><div class="qa-chips">' + recHtml + "</div></div>";
+      quickEl.innerHTML = qaHtml;
+      quickEl.hidden = !qaHtml;
+    }
 
     deptGridEl.innerHTML = specialties.map(function (n) {
       var cnt = countPages(n.id);
@@ -303,11 +348,30 @@
         (m ? '<p class="eyebrow">' + esc(deptTitle) + "</p>" : "") +
         "<h1>" + esc(p.title) + "</h1>" +
         (chips ? '<div class="tag-row">' + chips + "</div>" : "") +
+        '<div class="article-actions">' +
+          '<button type="button" class="art-btn' + (isFav(id) ? " on" : "") + '" id="favBtn">' +
+            (isFav(id) ? "⭐ 已收藏" : "☆ 收藏本篇") + "</button>" +
+          '<button type="button" class="art-btn" id="copyLinkBtn">🔗 复制链接</button>' +
+        "</div>" +
       "</header>" +
       '<div class="pv-body">' + p.html + "</div>" +
       (deptId ? '<a class="article-back-link" href="#/d/' + deptId + '">← 返回「' + esc(deptTitle) + "」</a>" : "");
 
     lazyVideos(articleEl);
+    recordRecent(id);
+
+    var favBtn = $("#favBtn", articleEl), copyBtn = $("#copyLinkBtn", articleEl);
+    if (favBtn) favBtn.addEventListener("click", function () {
+      var added = toggleFav(id);
+      favBtn.textContent = added ? "⭐ 已收藏" : "☆ 收藏本篇";
+      favBtn.classList.toggle("on", added);
+      toast(added ? "已加入收藏，首页可直接打开" : "已取消收藏");
+    });
+    if (copyBtn) copyBtn.addEventListener("click", function () {
+      copyText(location.origin + location.pathname + "#/p/" + id, function () {
+        toast("链接已复制，微信发给同事吧");
+      });
+    });
 
     [navEl, mobileNavEl].forEach(function (nav) {
       Array.prototype.forEach.call(nav.querySelectorAll(".active"), function (n) { n.classList.remove("active"); });
@@ -462,7 +526,74 @@
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && !searchOverlay.hidden) closeSearch();
+    if (e.key === "Escape" && !lightbox.hidden) closeLightbox();
   });
+
+  /* ====== 轻提示 + 复制（分享给同事用） ====== */
+  function toast(msg) {
+    var t = document.createElement("div");
+    t.className = "kb-toast";
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.classList.add("show"); }, 10);
+    setTimeout(function () {
+      t.classList.remove("show");
+      setTimeout(function () { t.remove(); }, 300);
+    }, 1700);
+  }
+  function copyText(text, done) {
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { ta.setSelectionRange(0, text.length); } catch (e) { /* iOS 必需 */ }
+      try { document.execCommand("copy"); done(); }
+      catch (e) { toast("复制失败，请长按地址栏手动复制"); }
+      ta.remove();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else fallback();
+  }
+
+  /* ====== 图片点击放大（器械图谱看细节） ====== */
+  var lightbox = document.createElement("div");
+  lightbox.className = "lightbox";
+  lightbox.hidden = true;
+  lightbox.innerHTML = '<img alt="图片放大预览" />';
+  document.body.appendChild(lightbox);
+  var lbImg = lightbox.querySelector("img");
+  articleEl.addEventListener("click", function (e) {
+    var img = e.target.closest(".pv-body img");
+    if (!img) return;
+    // 取 src 原图而非 currentSrc——手机端列表图是 w800 缩略版，放大要看全尺寸
+    lbImg.src = img.getAttribute("src") || img.currentSrc || img.src;
+    lightbox.hidden = false;
+    body.style.overflow = "hidden";
+  });
+  function closeLightbox() {
+    if (lightbox.hidden) return;
+    lightbox.hidden = true;
+    lbImg.src = "";
+    body.style.overflow = "";
+  }
+  lightbox.addEventListener("click", closeLightbox);
+
+  /* ====== 返回顶部（长笔记滚动后出现） ====== */
+  var backTop = document.createElement("button");
+  backTop.type = "button";
+  backTop.className = "back-top";
+  backTop.setAttribute("aria-label", "返回顶部");
+  backTop.textContent = "↑";
+  document.body.appendChild(backTop);
+  backTop.addEventListener("click", function () {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  window.addEventListener("scroll", function () {
+    backTop.classList.toggle("show", window.scrollY > 600);
+  }, { passive: true });
 
   /* ====== PWA：离线缓存 + 添加主屏提示 ====== */
   if ("serviceWorker" in navigator) {
