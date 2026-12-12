@@ -7,7 +7,7 @@
  *  - 图片/视频等媒体采用「缓存优先、网络回源」：加速重复访问，首次访问时顺手缓存
  * 版本号：内容/脚本更新时把 KB_VERSION 递增，即可让所有手机强制换用新缓存。
  */
-const KB_VERSION = "kb-v37";
+const KB_VERSION = "kb-v38";
 const CACHE = KB_VERSION;
 const CORE = ["./", "./index.html", "./styles.css", "./app.js", "./data.js",
               "./manifest.json", "./icon-192.png", "./icon-512.png"];
@@ -27,6 +27,40 @@ self.addEventListener("activate", function (e) {
             .map(function (k) { return caches.delete(k); })
       );
     }).then(function () { return self.clients.claim(); })
+  );
+});
+
+self.addEventListener("message", function (e) {
+  if (!e.data || e.data.type !== "precache-images") return;
+  var urls = e.data.urls || [];
+  var client = e.source;
+  e.waitUntil(
+    caches.open(CACHE).then(function (c) {
+      // 先滤掉已缓存的，断点续跑
+      return Promise.all(urls.map(function (u) {
+        return c.match(u).then(function (hit) { return hit ? null : u; });
+      })).then(function (todo) {
+        todo = todo.filter(Boolean);
+        var done = 0, total = todo.length;
+        function report() {
+          if (client) client.postMessage({ type: "precache-progress", done: done, total: total });
+        }
+        report();
+        var i = 0;
+        function worker() {
+          if (i >= total) return;
+          var url = todo[i++];
+          fetch(url).then(function (res) {
+            if (res && res.status === 200) c.put(url, res);
+          }).catch(function () {}).then(function () {
+            done++; report();
+            worker();
+          });
+        }
+        // 4 路并发队列，弱网也稳
+        for (var k = 0; k < Math.min(4, total); k++) worker();
+      });
+    })
   );
 });
 
