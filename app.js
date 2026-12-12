@@ -575,28 +575,127 @@
     } else fallback();
   }
 
-  /* ====== 图片点击放大（器械图谱看细节） ====== */
+  /* ====== 图片点击放大（器械图谱看细节）
+     交互：双指捏合缩放 / 双击在指位置放大或还原 / 放大后单指拖动平移 /
+     桌面滚轮以光标为锚缩放；点背景或 ✕ 关闭，1x 点图延迟一点关闭以让位双击。 */
   var lightbox = document.createElement("div");
   lightbox.className = "lightbox";
   lightbox.hidden = true;
-  lightbox.innerHTML = '<img alt="图片放大预览" />';
+  lightbox.innerHTML = '<img alt="图片放大预览" draggable="false" /><button type="button" class="lb-close" aria-label="关闭">✕</button>';
   document.body.appendChild(lightbox);
   var lbImg = lightbox.querySelector("img");
+  var lbScale = 1, lbX = 0, lbY = 0, lbCloseTimer = 0;
+  function lbApply() {
+    lbImg.style.transform = "translate(" + lbX + "px," + lbY + "px) scale(" + lbScale + ")";
+    lightbox.classList.toggle("lb-zoomed", lbScale > 1);
+  }
+  function lbReset() { lbScale = 1; lbX = 0; lbY = 0; lbApply(); }
+  function lbClamp() {
+    var mx = Math.max(0, (lbImg.offsetWidth * (lbScale - 1)) / 2);
+    var my = Math.max(0, (lbImg.offsetHeight * (lbScale - 1)) / 2);
+    lbX = Math.max(-mx, Math.min(mx, lbX));
+    lbY = Math.max(-my, Math.min(my, lbY));
+  }
+  // 以 (ax,ay) 为锚缩放：让图片上被指的那个点保持不动
+  function lbZoomAt(ax, ay, factor) {
+    var s0 = lbScale;
+    var s1 = Math.max(1, Math.min(6, s0 * factor));
+    if (s1 === s0) return;
+    var r = lbImg.getBoundingClientRect();
+    var cx0 = r.left + r.width / 2 - lbX;
+    var cy0 = r.top + r.height / 2 - lbY;
+    var px = (ax - cx0 - lbX) / s0, py = (ay - cy0 - lbY) / s0;
+    lbScale = s1;
+    lbX = ax - cx0 - px * s1;
+    lbY = ay - cy0 - py * s1;
+    if (s1 === 1) { lbX = 0; lbY = 0; }
+    lbClamp(); lbApply();
+  }
   articleEl.addEventListener("click", function (e) {
     var img = e.target.closest(".pv-body img");
     if (!img) return;
     // 取 src 原图而非 currentSrc——手机端列表图是 w800 缩略版，放大要看全尺寸
     lbImg.src = img.getAttribute("src") || img.currentSrc || img.src;
+    lbReset();
     lightbox.hidden = false;
     body.style.overflow = "hidden";
   });
   function closeLightbox() {
     if (lightbox.hidden) return;
+    if (lbCloseTimer) { clearTimeout(lbCloseTimer); lbCloseTimer = 0; }
     lightbox.hidden = true;
     lbImg.src = "";
+    lbReset();
     body.style.overflow = "";
   }
-  lightbox.addEventListener("click", closeLightbox);
+  lightbox.addEventListener("dragstart", function (e) { e.preventDefault(); });
+
+  // 指针事件：捏合缩放 + 拖动平移 + 双击
+  var lbPts = new Map(), lbPinch = null, lbMoved = false, lbDown = null, lbLastTap = 0, lbSuppressClick = false;
+  lightbox.addEventListener("pointerdown", function (e) {
+    if (lightbox.hidden) return;
+    lbPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { lightbox.setPointerCapture(e.pointerId); } catch (_) {}
+    lbMoved = false;
+    lbDown = { x: e.clientX, y: e.clientY };
+    if (lbPts.size === 2) {
+      var a = Array.from(lbPts.values());
+      lbPinch = { d0: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1 };
+    }
+  });
+  lightbox.addEventListener("pointermove", function (e) {
+    if (!lbPts.has(e.pointerId)) return;
+    var prev = lbPts.get(e.pointerId);
+    lbPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (lbDown && Math.hypot(e.clientX - lbDown.x, e.clientY - lbDown.y) > 8) lbMoved = true;
+    if (lbPts.size === 2 && lbPinch) {
+      var a = Array.from(lbPts.values());
+      var d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1;
+      var s1 = Math.max(1, Math.min(6, lbScale * d / lbPinch.d0));
+      var mid = { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 };
+      lbZoomAt(mid.x, mid.y, s1 / lbScale);
+    } else if (lbPts.size === 1 && lbScale > 1) {
+      lbX += e.clientX - prev.x;
+      lbY += e.clientY - prev.y;
+      lbClamp(); lbApply();
+    }
+  });
+  function lbUp(e) {
+    if (!lbPts.has(e.pointerId)) return;
+    lbPts.delete(e.pointerId);
+    if (lbPts.size < 2) lbPinch = null;
+    if (!lbMoved && e.target === lbImg) {
+      var now = Date.now();
+      if (now - lbLastTap < 300) {
+        // 双击：指位置放大 / 还原
+        lbZoomAt(e.clientX, e.clientY, lbScale > 1 ? 1 / 2.5 : 2.5);
+        lbLastTap = 0;
+        lbSuppressClick = true;
+        if (lbCloseTimer) { clearTimeout(lbCloseTimer); lbCloseTimer = 0; }
+      } else {
+        lbLastTap = now;
+      }
+    }
+  }
+  lightbox.addEventListener("pointerup", lbUp);
+  lightbox.addEventListener("pointercancel", lbUp);
+  lightbox.addEventListener("wheel", function (e) {
+    if (lightbox.hidden) return;
+    e.preventDefault();
+    lbZoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15);
+  }, { passive: false });
+  lightbox.addEventListener("click", function (e) {
+    if (lbSuppressClick) { lbSuppressClick = false; return; }
+    if (lbMoved) return;
+    if (e.target === lbImg && lbScale > 1) return; // 放大态点图不关闭
+    if (e.target === lbImg && lbScale === 1) {
+      // 1x 点图：延迟关闭，给双击缩放留窗口
+      if (lbCloseTimer) return;
+      lbCloseTimer = setTimeout(closeLightbox, 280);
+      return;
+    }
+    closeLightbox();
+  });
 
   /* ====== 返回顶部（长笔记滚动后出现） ====== */
   var backTop = document.createElement("button");
