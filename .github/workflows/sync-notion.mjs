@@ -37,7 +37,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync,
-  readdirSync, unlinkSync, realpathSync,
+  readdirSync, unlinkSync, realpathSync, renameSync, statSync,
 } from "node:fs";
 import { dirname, join, basename } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -238,6 +238,27 @@ function makeW800(fname) {
   }
 }
 
+/** 视频压缩重编码（CRF26/限720p/faststart 点播秒开）；文件名不变，无 ffmpeg 或失败/收益不足时保留原件 */
+function compressVideo(fname) {
+  const f = join(ASSETS_DIR, fname);
+  const tmp = f + ".c.mp4";
+  try {
+    execFileSync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-i", f,
+      "-c:v", "libx264", "-preset", "medium", "-crf", "26",
+      "-vf", "scale=-2:min(720\\,ih)",
+      "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", tmp],
+      { timeout: 600000, stdio: "ignore" });
+    if (existsSync(tmp) && statSync(tmp).size < statSync(f).size * 0.9) {
+      renameSync(tmp, f);
+      log(`  [视频压缩] ${fname}: ${(statSync(f).size / 1048576).toFixed(1)}MB`);
+    } else if (existsSync(tmp)) {
+      unlinkSync(tmp);
+    }
+  } catch {
+    if (existsSync(tmp)) unlinkSync(tmp); // 无 ffmpeg（本地）或编码失败：保留原件
+  }
+}
+
 /** 下载 Notion 媒体到 assets/，返回 (文件名 或 null) */
 async function downloadMedia(url, kind, nameHint) {
   const hash = stableHash(url);
@@ -272,6 +293,7 @@ async function downloadMedia(url, kind, nameHint) {
   writeFileSync(join(ASSETS_DIR, fname), buf);
   mediaCache.set(fname, fname);
   if (kind === "image") makeW800(fname);
+  if (kind === "video") compressVideo(fname);
   imgCount += 1;
   return fname;
 }
