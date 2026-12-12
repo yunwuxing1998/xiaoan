@@ -404,11 +404,11 @@
 
   /* ====== 路由 ====== */
   /* 百度统计：单页应用路由 PV + 停留时长。
-     实测教训（2026-12-10）：实时访客面板里，PV 路径的裸中文会被百度后端
-     按 GBK 解码成乱码，encodeURIComponent 的部分又原样显示 %XX 不解码——
-     所以 PV 路径前缀一律用 ASCII（/note/ /dir/），中文标题编码后拼进去，
-     仅用于受访页面区分页面。
-     可读的"哪篇笔记停留多久"走 _trackEvent：事件类别/动作的中文显示可靠，
+     实测教训（2026-12-10）：PV 路径里的中文，裸的会被百度后端按 GBK
+     解码成乱码，encodeURIComponent 过的又原样显示 %XX 不解码——
+     百度"访问路径"列天生显示不了中文，任何编码都救不了。
+     定案（2026-12-12）：PV 路径一律纯 ASCII：/note/<页面id>、/dir/<目录id>、/。
+     页面中文名不在受访页面看，走 _trackEvent：事件类别/动作的中文显示可靠，
      停留秒数在路由切换和离开页面时自己结算，作为事件 value 传给百度，
      事件分析里按"动作"分组、看"平均值"即可排序。
      本地/非 https 环境一律不上报，避免测试污染正式数据。 */
@@ -427,7 +427,7 @@
     dwellTitle = title || "";
     dwellStart = Date.now();
     if (push && window._hmt && TRACK_OK) {
-      window._hmt.push(["_trackPageview", prefix + encodeURIComponent(String(title))]);
+      window._hmt.push(["_trackPageview", prefix]);
     }
   }
   // 离开页面（关标签/切后台杀进程）时结算最后一页的停留
@@ -440,13 +440,13 @@
     var pm = h.match(/^#\/p\/([^/]+)$/);
     if (pm && pages[pm[1]]) {
       showPage(pm[1]);
-      trackPv("/note/", pages[pm[1]].title, push);
+      trackPv("/note/" + pm[1], pages[pm[1]].title, push);
       return;
     }
     var dm = h.match(/^#\/d\/([^/]+)$/);
     if (dm && pages[dm[1]]) {
       renderDept(dm[1]);
-      trackPv("/dir/", pages[dm[1]].title, push);
+      trackPv("/dir/" + dm[1], pages[dm[1]].title, push);
       return;
     }
     renderHome();
