@@ -318,7 +318,7 @@
         if (e.isIntersecting) { v.setAttribute("preload", "metadata"); io.unobserve(v); }
         else if (!v.paused) { v.pause(); }
       });
-    }, { rootMargin: "300px 0px", threshold: 0.01 });
+    }, { rootMargin: "600px 0px", threshold: 0.01 });
     vids.forEach(function (v) { io.observe(v); });
   }
 
