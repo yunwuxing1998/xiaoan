@@ -577,14 +577,17 @@
 
   /* ====== 图片点击放大（器械图谱看细节）
      交互：双指捏合缩放 / 双击在指位置放大或还原 / 放大后单指拖动平移 /
-     桌面滚轮以光标为锚缩放；点背景或 ✕ 关闭，1x 点图延迟一点关闭以让位双击。 */
+     桌面滚轮以光标为锚缩放；点背景或 ✕ 关闭，1x 点图延迟一点关闭以让位双击。
+     加载策略：先用列表页已缓存的 w800 秒开，后台预载原图，到了再无缝换图——
+     弱网下放大不再等十几秒。 */
   var lightbox = document.createElement("div");
   lightbox.className = "lightbox";
   lightbox.hidden = true;
-  lightbox.innerHTML = '<img alt="图片放大预览" draggable="false" /><button type="button" class="lb-close" aria-label="关闭">✕</button>';
+  lightbox.innerHTML = '<img alt="图片放大预览" draggable="false" /><button type="button" class="lb-close" aria-label="关闭">✕</button><div class="lb-note" hidden>原图加载中…</div>';
   document.body.appendChild(lightbox);
   var lbImg = lightbox.querySelector("img");
-  var lbScale = 1, lbX = 0, lbY = 0, lbCloseTimer = 0;
+  var lbNote = lightbox.querySelector(".lb-note");
+  var lbScale = 1, lbX = 0, lbY = 0, lbCloseTimer = 0, lbToken = 0;
   function lbApply() {
     lbImg.style.transform = "translate(" + lbX + "px," + lbY + "px) scale(" + lbScale + ")";
     lightbox.classList.toggle("lb-zoomed", lbScale > 1);
@@ -599,7 +602,7 @@
   // 以 (ax,ay) 为锚缩放：让图片上被指的那个点保持不动
   function lbZoomAt(ax, ay, factor) {
     var s0 = lbScale;
-    var s1 = Math.max(1, Math.min(6, s0 * factor));
+    var s1 = Math.max(1, Math.min(4, s0 * factor));
     if (s1 === s0) return;
     var r = lbImg.getBoundingClientRect();
     var cx0 = r.left + r.width / 2 - lbX;
@@ -614,15 +617,35 @@
   articleEl.addEventListener("click", function (e) {
     var img = e.target.closest(".pv-body img");
     if (!img) return;
-    // 取 src 原图而非 currentSrc——手机端列表图是 w800 缩略版，放大要看全尺寸
-    lbImg.src = img.getAttribute("src") || img.currentSrc || img.src;
+    // 两段式加载：先显示列表页已缓存的 currentSrc（w800，秒开），
+    // 再后台预载 src 原图，加载完无缝替换——弱网点放大不再卡住。
+    // 原图与 w800 同比例，且都顶满 max 约束，布局尺寸一致，替换不跳位。
+    var disp = img.currentSrc || img.src || "";
+    var full = img.getAttribute("src") || disp;
+    var tk = ++lbToken;
+    lbImg.src = disp;
     lbReset();
     lightbox.hidden = false;
     body.style.overflow = "hidden";
+    if (full && full !== disp) {
+      lbNote.hidden = false;
+      var pre = new Image();
+      pre.onload = function () {
+        if (tk !== lbToken || lightbox.hidden) return;
+        lbNote.hidden = true;
+        lbImg.src = full;
+      };
+      pre.onerror = function () { if (tk === lbToken) lbNote.hidden = true; };
+      pre.src = full;
+    } else {
+      lbNote.hidden = true;
+    }
   });
   function closeLightbox() {
     if (lightbox.hidden) return;
     if (lbCloseTimer) { clearTimeout(lbCloseTimer); lbCloseTimer = 0; }
+    lbToken++; // 作废在途的原图预载
+    lbNote.hidden = true;
     lightbox.hidden = true;
     lbImg.src = "";
     lbReset();
@@ -651,7 +674,7 @@
     if (lbPts.size === 2 && lbPinch) {
       var a = Array.from(lbPts.values());
       var d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1;
-      var s1 = Math.max(1, Math.min(6, lbScale * d / lbPinch.d0));
+      var s1 = Math.max(1, Math.min(4, lbScale * d / lbPinch.d0));
       var mid = { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 };
       lbZoomAt(mid.x, mid.y, s1 / lbScale);
     } else if (lbPts.size === 1 && lbScale > 1) {
@@ -668,7 +691,7 @@
       var now = Date.now();
       if (now - lbLastTap < 300) {
         // 双击：指位置放大 / 还原
-        lbZoomAt(e.clientX, e.clientY, lbScale > 1 ? 1 / 2.5 : 2.5);
+        lbZoomAt(e.clientX, e.clientY, lbScale > 1 ? 1 / 2 : 2);
         lbLastTap = 0;
         lbSuppressClick = true;
         if (lbCloseTimer) { clearTimeout(lbCloseTimer); lbCloseTimer = 0; }

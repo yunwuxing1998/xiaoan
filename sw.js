@@ -7,7 +7,7 @@
  *  - 图片/视频等媒体采用「缓存优先、网络回源」：加速重复访问，首次访问时顺手缓存
  * 版本号：内容/脚本更新时把 KB_VERSION 递增，即可让所有手机强制换用新缓存。
  */
-const KB_VERSION = "kb-v36";
+const KB_VERSION = "kb-v37";
 const CACHE = KB_VERSION;
 const CORE = ["./", "./index.html", "./styles.css", "./app.js", "./data.js",
               "./manifest.json", "./icon-192.png", "./icon-512.png"];

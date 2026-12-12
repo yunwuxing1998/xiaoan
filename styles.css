@@ -706,6 +706,12 @@ body.nav-open .overlay { display: block; }
   font-size: 18px; line-height: 1; cursor: pointer;
 }
 .lightbox .lb-close:hover { background: rgba(15, 23, 30, .85); }
+.lightbox .lb-note {
+  position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+  padding: 6px 14px; border-radius: 999px;
+  background: rgba(15, 23, 30, .72); color: #d7e7ee;
+  font-size: 12px; pointer-events: none;
+}
 
 /* ====== 返回顶部 ====== */
 .back-top {
