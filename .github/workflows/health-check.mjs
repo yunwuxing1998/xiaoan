@@ -9,7 +9,8 @@
  *   1. 线上 data.js 可抓取、可解析
  *   2. 内容哈希与仓库 data.js 一致（Pages 部署滞后容错：不一致先等 90s 重试一次）
  *   3. 线上页面跑质检规则（重复块 / 页数与仓库对照）
- *   4. meta.count 与 pages 实际数一致、树非空、generatedAt 未过期（>72h 告警）
+ *   4. meta.count 与 pages 实际数一致、树非空、generatedAt 未过期（>72h 时先查最近 sync-notion 运行：
+ *      48h 内成功=源无变更（正常），否则才判同步停摆）
  *   5. 抽查 10 个媒体引用 URL 可访问（HEAD 200）
  *
  * 环境变量：LIVE_URL 覆盖线上 data.js 地址（默认 GitHub Pages 正式地址）
@@ -54,6 +55,24 @@ async function fetchText(url, { tries = 3 } = {}) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* 查最近一次 sync-notion 运行（用于区分「源无变更」与「同步停摆」） */
+async function lastSyncRun() {
+  const repo = process.env.GITHUB_REPOSITORY || "yunwuxing1998/xiaoan";
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) return null;
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/actions/workflows/sync-notion.yml/runs?per_page=1`,
+      { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(30000) }
+    );
+    if (!res.ok) return null;
+    const d = await res.json();
+    return (d.workflow_runs || [])[0] || null;
+  } catch {
+    return null;
+  }
+}
 
 /* ---- 1) 抓线上 + 哈希对照（部署窗口容错：不一致最多重试 3 次、间隔 120s） ---- */
 say(`抓取线上: ${LIVE_URL}`);
@@ -108,7 +127,17 @@ if (m) {
   const gen = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 8, +m[5], +m[6]) * 1;
   const ageH = (Date.now() - gen) / 3600000;
   say(`线上内容生成时间: ${live.meta.generatedAt}（${ageH.toFixed(1)} 小时前）`);
-  if (ageH > 72) problem(`线上内容已 ${Math.round(ageH)} 小时未更新，自动同步疑似停摆`);
+  if (ageH > 72) {
+    // 内容旧 ≠ 同步停摆：Notion 源无变更时本来就不会产生提交。
+    // 判据：最近一次 sync-notion 运行若在 48h 内成功，视为「源无变更」而非异常。
+    const sync = await lastSyncRun();
+    const syncAgeH = sync ? (Date.now() - Date.parse(sync.updated_at)) / 3600000 : Infinity;
+    if (sync && sync.conclusion === "success" && syncAgeH < 48) {
+      say(`同步管线正常：最近一次 sync-notion 运行成功（${syncAgeH.toFixed(1)} 小时前），Notion 源无变更，线上内容保持最新已同步版本`);
+    } else {
+      problem(`线上内容已 ${Math.round(ageH)} 小时未更新，且最近 sync-notion 运行${sync ? `状态为 ${sync.conclusion}（${Math.round(syncAgeH)} 小时前）` : "查询失败"}，自动同步疑似停摆`);
+    }
+  }
 } else {
   problem(`generatedAt 格式异常: ${live.meta.generatedAt}`);
 }

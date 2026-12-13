@@ -17,6 +17,7 @@ concurrency:
 permissions:
   contents: read
   issues: write
+  actions: read
 
 jobs:
   health:
@@ -31,6 +32,8 @@ jobs:
           node-version: "22"
 
       - name: 线上健康巡检
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: node .github/workflows/health-check.mjs
 
       - name: 异常时开 / 追加通知 issue
