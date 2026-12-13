@@ -817,16 +817,11 @@
     });
   }
 
-  /* ====== 离线图片包：首次进站后台预热全站手机版图片（约 6.6MB），此后每个模块秒开 ======
+  /* ====== 离线图片包：首次进站后台静默预热全站手机版图片（约 6.6MB），此后每个模块秒开 ======
      - 提前缓存的是列表页实际显示的 w800 缩略版（picture srcset），原图不进包（点放大按需加载）
      - SW 端 4 路并发下载并缓存；已缓存的自动跳过，中断重进可续跑
+     - 全程静默，不显示进度（2026-12-13 用户要求：不让访客看到下载行为）
      - 完成后记 localStorage，不再自动跑；侧栏菜单可手动重跑（更新图片用） */
-  var pcToast = document.createElement("div");
-  pcToast.className = "pc-toast";
-  pcToast.hidden = true;
-  document.body.appendChild(pcToast);
-  function pcSay(t) { pcToast.hidden = !t; pcToast.textContent = t || ""; }
-
   function collectPhoneImages() {
     var seen = {}, out = [];
     Object.keys(pages).forEach(function (id) {
@@ -849,30 +844,15 @@
       // 相对路径转绝对（SW fetch 需要）
       urls = urls.map(function (u) { return new URL(u, location.href).href; });
       pcRunning = true;
-      var navItem = document.getElementById("pcMenuItem");
-      function setNav(t) { if (navItem) navItem.textContent = t; }
       navigator.serviceWorker.addEventListener("message", function onMsg(ev) {
         var d = ev.data || {};
         if (d.type !== "precache-progress") return;
-        if (d.total === 0) {
-          pcRunning = false;
-          localStorage.setItem(PRECACHE_KEY, String(Date.now()));
-          pcSay("图片已全部缓存，下次秒开 ✓");
-          setNav("✓ 图片已离线缓存");
-          setTimeout(pcSay, 2500);
-          navigator.serviceWorker.removeEventListener("message", onMsg);
-          return;
-        }
-        pcSay("正在缓存图片（离线秒开用）" + d.done + "/" + d.total + "…");
-        setNav("缓存中 " + d.done + "/" + d.total + "…");
-        if (d.done >= d.total) {
-          pcRunning = false;
-          localStorage.setItem(PRECACHE_KEY, String(Date.now()));
-          pcSay("全站图片缓存完成，以后进哪个模块都秒开 ✓");
-          setNav("✓ 图片已离线缓存");
-          setTimeout(pcSay, 3000);
-          navigator.serviceWorker.removeEventListener("message", onMsg);
-        }
+        if (d.done < d.total) return; // 进行中不展示任何进度，静默
+        pcRunning = false;
+        localStorage.setItem(PRECACHE_KEY, String(Date.now()));
+        var navItem = document.getElementById("pcMenuItem");
+        if (navItem) navItem.textContent = "✓ 图片已离线缓存（点击更新）";
+        navigator.serviceWorker.removeEventListener("message", onMsg);
       });
       reg.active.postMessage({ type: "precache-images", urls: urls });
     }).catch(function () {});
